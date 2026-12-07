@@ -115,6 +115,11 @@ import com.fongmi.android.tv.player.lut.LutStore;
 import com.fongmi.android.tv.player.mpv.MpvConfigStore;
 import com.fongmi.android.tv.service.PlaybackService;
 import com.fongmi.android.tv.setting.DanmakuSetting;
+import com.fongmi.android.tv.line.LineBoard;
+import com.fongmi.android.tv.line.LineFormat;
+import com.fongmi.android.tv.line.LineSession;
+import com.fongmi.android.tv.line.TitleNormalizer;
+import com.fongmi.android.tv.setting.LineSpeedSetting;
 import com.fongmi.android.tv.setting.LyricsSetting;
 import com.fongmi.android.tv.setting.PlayerButtonSetting;
 import com.fongmi.android.tv.setting.PlayerSetting;
@@ -283,6 +288,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
     private LinearLayout mCustomPortraitButtonRow;
     private SiteViewModel mViewModel;
     private FlagAdapter mFlagAdapter;
+    private final LineSession mLineSession = new LineSession();
     private PlayerOsdController mOsd;
     private CustomKeyDown mKeyDown;
     private List<String> mBroken;
@@ -1307,6 +1313,36 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
         checkKeepImg();
         setText(item);
         updateKeep();
+        probeLines(item);
+    }
+
+    private void probeLines(Vod item) {
+        if (!LineSpeedSetting.isEnabled() || item.getFlags().isEmpty()) return;
+        mLineSession.startDetail(item, TitleNormalizer.key(item.getName(), item.getYear()), new LineSession.Listener() {
+            @Override
+            public void onBoard(LineBoard board) {
+                runOnUiThread(() -> applyLineBoard(item, board));
+            }
+
+            @Override
+            public void onDone(LineBoard board) {
+                runOnUiThread(() -> applyLineBoard(item, board));
+            }
+        });
+    }
+
+    private void applyLineBoard(Vod item, LineBoard board) {
+        if (isFinishing() || isDestroyed()) return;
+        for (LineBoard.Entry entry : board.entries()) {
+            Flag flag = findFlag(item, entry.flag());
+            if (flag != null) flag.setSpeed(LineFormat.describe(entry.status(), entry.rate(), entry.note()));
+        }
+        mFlagAdapter.notifyDataSetChanged();
+    }
+
+    private Flag findFlag(Vod item, String name) {
+        for (Flag flag : item.getFlags()) if (flag.getFlag().equals(name)) return flag;
+        return null;
     }
 
     private void setText(Vod item) {
