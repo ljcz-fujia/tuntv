@@ -16,6 +16,7 @@ import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.Drawable;
 import android.net.Uri;
 import android.os.Build;
+import android.net.TrafficStats;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.text.InputType;
@@ -116,6 +117,9 @@ import com.fongmi.android.tv.player.mpv.MpvConfigStore;
 import com.fongmi.android.tv.service.PlaybackService;
 import com.fongmi.android.tv.setting.DanmakuSetting;
 import com.fongmi.android.tv.line.LineBoard;
+import com.fongmi.android.tv.line.LineProbe;
+import com.fongmi.android.tv.line.LineProbeRepository;
+import com.fongmi.android.tv.line.LineStatus;
 import com.fongmi.android.tv.line.LineFormat;
 import com.fongmi.android.tv.line.LineSession;
 import com.fongmi.android.tv.line.TitleNormalizer;
@@ -289,6 +293,15 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
     private SiteViewModel mViewModel;
     private FlagAdapter mFlagAdapter;
     private final LineSession mLineSession = new LineSession();
+    private long mLineRxBytes = -1;
+    private long mLineRxAt;
+    private final Runnable mLineSpeedSample = new Runnable() {
+        @Override
+        public void run() {
+            sampleLineSpeed();
+            if (mBinding != null) mBinding.getRoot().postDelayed(this, 5000);
+        }
+    };
     private PlayerOsdController mOsd;
     private CustomKeyDown mKeyDown;
     private List<String> mBroken;
@@ -1313,7 +1326,8 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
         checkKeepImg();
         setText(item);
         updateKeep();
-        probeLines(item);
+        showLineHistory(item);
+        mBinding.getRoot().postDelayed(mLineSpeedSample, 5000);
     }
 
     private void probeLines(Vod item) {
@@ -1344,6 +1358,38 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
     private Flag findFlag(Vod item, String name) {
         for (Flag flag : item.getFlags()) if (flag.getFlag().equals(name)) return flag;
         return null;
+    }
+    private void showLineHistory(Vod item) {
+        LineProbeRepository repo = LineProbeRepository.get();
+        for (Flag flag : item.getFlags()) {
+            LineProbe probe = repo.line(item.getSiteKey(), item.getId(), flag.getFlag());
+            if (probe == null) flag.setSpeed("");
+            else if (probe.status == LineStatus.OK) flag.setSpeed(LineFormat.describe(LineStatus.OK, probe.rate(), ""));
+            else flag.setSpeed("上次失败");
+        }
+        mFlagAdapter.notifyDataSetChanged();
+    }
+
+    private void sampleLineSpeed() {
+        if (isFinishing() || isDestroyed()) return;
+        PlayerManager current = player();
+        if (current == null || !current.isPlaying()) return;
+        long total = TrafficStats.getUidRxBytes(App.get().getApplicationInfo().uid);
+        if (total == TrafficStats.UNSUPPORTED) return;
+        long now = System.currentTimeMillis();
+        if (mLineRxBytes < 0 || now <= mLineRxAt) {
+            mLineRxBytes = total;
+            mLineRxAt = now;
+            return;
+        }
+        long delta = total - mLineRxBytes;
+        long elapsed = now - mLineRxAt;
+        mLineRxBytes = total;
+        mLineRxAt = now;
+        if (delta <= 0 || elapsed <= 0) return;
+        Flag flag = getFlag();
+        if (flag == null) return;
+        LineProbeRepository.get().recordPlayback(getKey(), getId(), flag.getFlag(), delta * 1000L / elapsed);
     }
 
     private void setText(Vod item) {
@@ -6601,6 +6647,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
 
     @Override
     protected void onDestroy() {
+        if (mBinding != null) mBinding.getRoot().removeCallbacks(mLineSpeedSample);
         if (mCustomButtonPlayer != null) {
             mCustomButtonPlayer.removeCustomButtonStateListener(mCustomButtonStateListener);
             mCustomButtonPlayer = null;
