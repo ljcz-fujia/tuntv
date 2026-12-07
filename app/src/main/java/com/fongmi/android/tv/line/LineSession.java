@@ -1,6 +1,7 @@
 package com.fongmi.android.tv.line;
 
 import com.fongmi.android.tv.api.SiteApi;
+import com.fongmi.android.tv.bean.Flag;
 import com.fongmi.android.tv.bean.Result;
 import com.fongmi.android.tv.bean.Vod;
 import com.fongmi.android.tv.setting.LineSpeedSetting;
@@ -70,6 +71,35 @@ public final class LineSession {
             List<CompletableFuture<Void>> probes = new ArrayList<>();
             for (PlannedLine line : usable) probes.add(CompletableFuture.runAsync(() -> probe(line, titleKey, sample, blocklist), probePool));
             CompletableFuture.allOf(probes.toArray(new CompletableFuture[0])).whenComplete((done, failure) -> listener.onDone(board));
+        });
+    }
+
+
+    /**
+     * Probe only the flags already present in a detail result. Used by the
+     * detail page before cross-site aggregation is available.
+     */
+    public void startDetail(Vod vod, String titleKey, Listener listener) {
+        this.listener = listener;
+        this.cancelled = false;
+        List<PlannedLine> lines = new ArrayList<>();
+        for (Flag flag : vod.getFlags()) {
+            List<EpisodeRef> episodes = LineMappers.episodes(flag);
+            if (episodes.isEmpty()) continue;
+            EpisodeRef episode = episodes.get(0);
+            lines.add(new PlannedLine(vod.getSiteKey(), vod.getId(), flag.getFlag(), EpisodeMatcher.key(episode), 100, episode));
+        }
+        if (lines.isEmpty()) {
+            listener.onDone(board);
+            return;
+        }
+        Blocklist blocklist = LineBlockStore.load();
+        long sample = LineSpeedSetting.getQuickSample();
+        List<CompletableFuture<Void>> probes = new ArrayList<>();
+        for (PlannedLine line : lines) probes.add(CompletableFuture.runAsync(() -> probe(line, titleKey, sample, blocklist), probePool));
+        CompletableFuture.allOf(probes.toArray(new CompletableFuture[0])).whenComplete((done, failure) -> {
+            Listener current = listener;
+            if (current != null) current.onDone(board);
         });
     }
 

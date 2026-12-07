@@ -113,7 +113,9 @@ public class FlagAdapter extends RecyclerView.Adapter<FlagAdapter.ViewHolder> {
     @Override
     public void onBindViewHolder(@NonNull ViewHolder holder, int position) {
         Flag item = mItems.get(position);
-        holder.binding.text.setText(item.getShow());
+        String text = item.getShow();
+        if (!item.getSpeed().isEmpty()) text = text + "  " + item.getSpeed();
+        holder.binding.text.setText(text);
         holder.binding.text.setSelected(item.isSelected());
         holder.binding.text.setNextFocusDownId(nextFocusDown);
         holder.binding.text.setOnKeyListener(keyListener);

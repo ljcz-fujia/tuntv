@@ -37,6 +37,7 @@ public class Flag implements Parcelable, Diffable<Flag> {
 
     private boolean selected;
     private int position;
+    private transient String speed = "";
 
     public Flag() {
         this.position = -1;
@@ -70,6 +71,14 @@ public class Flag implements Parcelable, Diffable<Flag> {
 
     public String getShow() {
         return TextUtils.isEmpty(show) ? getFlag() : show;
+    }
+
+    public String getSpeed() {
+        return speed == null ? "" : speed;
+    }
+
+    public void setSpeed(String speed) {
+        this.speed = speed == null ? "" : speed;
     }
 
     public String getFlag() {
