@@ -4,6 +4,8 @@ import com.fongmi.android.tv.setting.LineSpeedSetting;
 
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * Single entry point for probing a planned line and updating both the Room
@@ -15,6 +17,7 @@ public final class LineProbeRepository {
 
     private final LineProber prober;
     private final CachedProbeStore store;
+    private final ExecutorService writer = Executors.newSingleThreadExecutor();
 
     private static final class Loader {
         static final LineProbeRepository INSTANCE = new LineProbeRepository();
@@ -67,18 +70,19 @@ public final class LineProbeRepository {
      * Records a real playback sample. This is the primary ranking source: a
      * line is only "fast" because it actually played fast.
      */
-    public LineProbe recordPlayback(String siteKey, String vodId, String flag, long bytesPerSec) {
-        if (bytesPerSec <= 0) return null;
-        LineProbe previous = store.getAny(siteKey, vodId, flag, "");
-        LineProbe probe = new LineProbe(siteKey, vodId, flag, "");
-        probe.confidence = 100;
-        probe.status = LineStatus.OK;
-        probe.bytesPerSec = bytesPerSec;
-        probe.testedAt = System.currentTimeMillis();
-        long previousRate = previous == null ? 0 : previous.ewmaBytesPerSec;
-        probe.ewmaBytesPerSec = Ewma.update(previousRate, bytesPerSec, 0.5d);
-        store.save(probe);
-        return probe;
+    public void recordPlayback(String siteKey, String vodId, String flag, long bytesPerSec) {
+        if (bytesPerSec <= 0) return;
+        writer.execute(() -> {
+            LineProbe previous = store.getAny(siteKey, vodId, flag, "");
+            LineProbe probe = new LineProbe(siteKey, vodId, flag, "");
+            probe.confidence = 100;
+            probe.status = LineStatus.OK;
+            probe.bytesPerSec = bytesPerSec;
+            probe.testedAt = System.currentTimeMillis();
+            long previousRate = previous == null ? 0 : previous.ewmaBytesPerSec;
+            probe.ewmaBytesPerSec = Ewma.update(previousRate, bytesPerSec, 0.5d);
+            store.save(probe);
+        });
     }
 
     public LineProbe line(String siteKey, String vodId, String flag) {
@@ -86,13 +90,15 @@ public final class LineProbeRepository {
     }
 
     public void recordPlaybackFailure(String siteKey, String vodId, String flag, String note) {
-        LineProbe previous = store.getAny(siteKey, vodId, flag, "");
-        LineProbe probe = new LineProbe(siteKey, vodId, flag, "");
-        probe.confidence = 100;
-        probe.status = LineStatus.FAILED;
-        probe.note = note == null ? "" : note;
-        probe.testedAt = System.currentTimeMillis();
-        probe.ewmaBytesPerSec = previous == null ? 0 : previous.ewmaBytesPerSec;
-        store.save(probe);
+        writer.execute(() -> {
+            LineProbe previous = store.getAny(siteKey, vodId, flag, "");
+            LineProbe probe = new LineProbe(siteKey, vodId, flag, "");
+            probe.confidence = 100;
+            probe.status = LineStatus.FAILED;
+            probe.note = note == null ? "" : note;
+            probe.testedAt = System.currentTimeMillis();
+            probe.ewmaBytesPerSec = previous == null ? 0 : previous.ewmaBytesPerSec;
+            store.save(probe);
+        });
     }
 }
