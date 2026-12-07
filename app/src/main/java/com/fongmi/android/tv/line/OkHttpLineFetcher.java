@@ -18,9 +18,9 @@ public final class OkHttpLineFetcher implements LineFetcher {
 
     private static final int TEXT_PREFIX_LIMIT = 64 * 1024;
     private static final OkHttpClient CLIENT = new OkHttpClient.Builder()
-            .connectTimeout(4, TimeUnit.SECONDS)
-            .readTimeout(6, TimeUnit.SECONDS)
-            .writeTimeout(4, TimeUnit.SECONDS)
+            .connectTimeout(6, TimeUnit.SECONDS)
+            .readTimeout(10, TimeUnit.SECONDS)
+            .writeTimeout(6, TimeUnit.SECONDS)
             .build();
 
     @Override
@@ -30,7 +30,13 @@ public final class OkHttpLineFetcher implements LineFetcher {
         Response response = null;
         try {
             Request.Builder builder = new Request.Builder().url(probe.url());
-            for (Map.Entry<String, String> header : probe.headers().entrySet()) builder.header(header.getKey(), header.getValue());
+            boolean hasUserAgent = false;
+            for (Map.Entry<String, String> header : probe.headers().entrySet()) {
+                if ("user-agent".equalsIgnoreCase(header.getKey())) hasUserAgent = true;
+                builder.header(header.getKey(), header.getValue());
+            }
+            if (!hasUserAgent) builder.header("User-Agent", "Mozilla/5.0 (Linux; Android 12; TV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36");
+            builder.header("Accept-Encoding", "identity");
             builder.header("Range", "bytes=0-" + (probe.sampleBytes() - 1));
             okhttp3.Call call = CLIENT.newCall(builder.build());
             call.timeout().timeout(probe.timeoutMs(), TimeUnit.MILLISECONDS);

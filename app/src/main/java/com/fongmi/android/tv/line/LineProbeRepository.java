@@ -11,7 +11,7 @@ import java.util.Map;
  */
 public final class LineProbeRepository {
 
-    private static final long TIMEOUT_MS = 8000L;
+    private static final long TIMEOUT_MS = 12000L;
 
     private final LineProber prober;
     private final CachedProbeStore store;

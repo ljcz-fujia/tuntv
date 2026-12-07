@@ -1156,7 +1156,8 @@ public class VideoActivity extends PlaybackActivity implements CustomKeyDownVod.
 
     private void probeLines(Vod item) {
         if (!LineSpeedSetting.isEnabled() || item.getFlags().isEmpty()) return;
-        mLineSession.startDetail(item, TitleNormalizer.key(item.getName(), item.getYear()), new LineSession.Listener() {
+        Episode current = getEpisode();
+        mLineSession.startDetail(item, TitleNormalizer.key(item.getName(), item.getYear()), current == null ? "" : current.getName(), -1, new LineSession.Listener() {
             @Override
             public void onBoard(LineBoard board) {
                 runOnUiThread(() -> applyLineBoard(item, board));

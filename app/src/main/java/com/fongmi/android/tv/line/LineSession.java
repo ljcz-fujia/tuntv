@@ -30,6 +30,7 @@ public final class LineSession {
 
     private final ExecutorService detailPool = Executors.newFixedThreadPool(6);
     private final ExecutorService probePool = Executors.newFixedThreadPool(6);
+    private final ExecutorService detailProbePool = Executors.newSingleThreadExecutor();
     private final LineBoard board = new LineBoard();
     private volatile Listener listener;
     private volatile boolean cancelled;
@@ -79,40 +80,53 @@ public final class LineSession {
      * Probe only the flags already present in a detail result. Used by the
      * detail page before cross-site aggregation is available.
      */
-    public void startDetail(Vod vod, String titleKey, Listener listener) {
+    public void startDetail(Vod vod, String titleKey, String episodeName, int episodeNumber, Listener listener) {
         this.listener = listener;
         this.cancelled = false;
         List<PlannedLine> lines = new ArrayList<>();
         for (Flag flag : vod.getFlags()) {
             List<EpisodeRef> episodes = LineMappers.episodes(flag);
             if (episodes.isEmpty()) continue;
-            EpisodeRef episode = episodes.get(0);
+            int index = EpisodeMatcher.find(episodes, episodeName, episodeNumber);
+            if (index < 0) index = 0;
+            EpisodeRef episode = episodes.get(index);
             lines.add(new PlannedLine(vod.getSiteKey(), vod.getId(), flag.getFlag(), EpisodeMatcher.key(episode), 100, episode));
         }
+        if (lines.size() > 12) lines = new ArrayList<>(lines.subList(0, 12));
         if (lines.isEmpty()) {
             listener.onDone(board);
             return;
         }
         Blocklist blocklist = LineBlockStore.load();
         long sample = LineSpeedSetting.getQuickSample();
-        List<CompletableFuture<Void>> probes = new ArrayList<>();
-        for (PlannedLine line : lines) probes.add(CompletableFuture.runAsync(() -> probe(line, titleKey, sample, blocklist), probePool));
-        CompletableFuture.allOf(probes.toArray(new CompletableFuture[0])).whenComplete((done, failure) -> {
+        List<PlannedLine> targets = lines;
+        CompletableFuture.runAsync(() -> {
+            for (PlannedLine line : targets) {
+                if (cancelled) break;
+                probe(line, titleKey, sample, blocklist);
+                try {
+                    Thread.sleep(150);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    break;
+                }
+            }
             Listener current = listener;
             if (current != null) current.onDone(board);
-        });
+        }, detailProbePool);
     }
 
     public void cancel() {
         cancelled = true;
-        detailPool.shutdownNow();
         probePool.shutdownNow();
+        detailPool.shutdownNow();
+        detailProbePool.shutdownNow();
     }
 
     private void probe(PlannedLine line, String titleKey, long sampleBytes, Blocklist blocklist) {
         if (cancelled) return;
         try {
-            Result result = SiteApi.playerContent(line.siteKey(), line.flag(), line.episode().url());
+            Result result = resolve(line);
             int parse = result.getParse() == null ? 0 : result.getParse();
             boolean drm = result.getDrm() != null;
             LineProbe probe = LineProbeRepository.get().probe(line, titleKey, result.getRealUrl(), result.getHeader(), parse, drm, sampleBytes);
@@ -126,6 +140,26 @@ public final class LineSession {
             probe.testedAt = System.currentTimeMillis();
             publish(line, probe, blocklist);
         }
+    }
+
+    private Result resolve(PlannedLine line) throws Exception {
+        Exception last = null;
+        for (int attempt = 0; attempt < 2; attempt++) {
+            try {
+                Result result = SiteApi.playerContent(line.siteKey(), line.flag(), line.episode().url());
+                if (result != null && !result.getRealUrl().isEmpty()) return result;
+            } catch (Exception e) {
+                last = e;
+            }
+            try {
+                Thread.sleep(250);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+        }
+        if (last != null) throw last;
+        throw new IllegalStateException("解析失败");
     }
 
     private void publish(PlannedLine line, LineProbe probe, Blocklist blocklist) {
