@@ -185,6 +185,22 @@ jobs:
           cp Release/apk/*.apk dist/
           ls -lh dist/
 
+      - name: Upload to OpenList
+        continue-on-error: true
+        run: |
+          set -e
+          for f in dist/*.apk; do
+            name=$(basename "$f")
+            echo "Uploading $name to OpenList"
+            curl -sS -f -X PUT \
+              -H "File-Path: /TunTV/$name" \
+              -H "As-Task: false" \
+              -H "Content-Type: application/octet-stream" \
+              --data-binary @"$f" \
+              "http://armbian.tun.ltd:5244/openlist/api/fs/put"
+            echo
+          done
+
       - name: Set up ORAS
         id: oras
         if: ${{ inputs.publish_oci }}
