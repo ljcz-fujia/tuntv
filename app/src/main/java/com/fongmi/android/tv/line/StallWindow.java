@@ -48,7 +48,7 @@ public final class StallWindow {
         while (!stalls.isEmpty() && stalls.peekFirst() < min) stalls.removeFirst();
     }
 
-    public static double perMinute(int stalls, long playMs) {
+    public static double perMinute(double stalls, double playMs) {
         if (stalls <= 0 || playMs <= 0) return 0d;
         return stalls * 60000d / playMs;
     }

@@ -2,6 +2,7 @@ package com.fongmi.android.tv.line;
 
 import androidx.annotation.NonNull;
 import androidx.room.Entity;
+import androidx.room.Ignore;
 
 /**
  * Stall performance of one line in one time slot. Global stats are the sum of
@@ -26,6 +27,7 @@ public class LineStat {
     public LineStat() {
     }
 
+    @Ignore
     public LineStat(@NonNull String siteKey, @NonNull String flag, int slot) {
         this.siteKey = siteKey;
         this.flag = flag;

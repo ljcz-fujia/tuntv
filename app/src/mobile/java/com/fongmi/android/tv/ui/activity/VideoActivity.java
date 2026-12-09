@@ -5886,7 +5886,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
 
     @Override
     protected void onPlayerPositionDiscontinuity(Player.PositionInfo oldPosition, Player.PositionInfo newPosition, int reason) {
-        if (mStallMonitor != null && reason == Player.POSITION_DISCONTINUITY_REASON_SEEK) mStallMonitor.onSeek();
+        if (mStallMonitor != null) mStallMonitor.onSeek();
         debugPlaybackControl("positionDiscontinuity=" + reason + " old=" + oldPosition.positionMs + " new=" + newPosition.positionMs);
         debugLyricsLoop("positionDiscontinuity=" + reason, true);
         syncLyricsPlaybackState(player().isPlaying());
