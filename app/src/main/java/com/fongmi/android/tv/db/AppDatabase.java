@@ -19,12 +19,10 @@ import com.fongmi.android.tv.db.dao.ConfigDao;
 import com.fongmi.android.tv.db.dao.DeviceDao;
 import com.fongmi.android.tv.db.dao.HistoryDao;
 import com.fongmi.android.tv.db.dao.KeepDao;
-import com.fongmi.android.tv.db.dao.LineStatDao;
 import com.fongmi.android.tv.db.dao.LiveDao;
 import com.fongmi.android.tv.db.dao.PlaybackDeleteTombstoneDao;
 import com.fongmi.android.tv.db.dao.SiteDao;
 import com.fongmi.android.tv.db.dao.TrackDao;
-import com.fongmi.android.tv.line.LineStat;
 import com.fongmi.android.tv.utils.AppBackup;
 import com.fongmi.android.tv.utils.Notify;
 import com.fongmi.android.tv.utils.Task;
@@ -35,10 +33,10 @@ import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
 
-@Database(entities = {Keep.class, Site.class, Live.class, Track.class, Config.class, Device.class, History.class, PlaybackDeleteTombstone.class, LineStat.class}, version = AppDatabase.VERSION)
+@Database(entities = {Keep.class, Site.class, Live.class, Track.class, Config.class, Device.class, History.class, PlaybackDeleteTombstone.class}, version = AppDatabase.VERSION)
 public abstract class AppDatabase extends RoomDatabase {
 
-    public static final int VERSION = 39;
+    public static final int VERSION = 40;
     public static final String NAME = "tv";
     public static final String SYMBOL = "@@@";
 
@@ -103,21 +101,6 @@ public abstract class AppDatabase extends RoomDatabase {
     }
 
     private static AppDatabase create(Context context) {
-        AppDatabase database = build(context);
-        try {
-            database.getOpenHelper().getWritableDatabase();
-            return database;
-        } catch (RuntimeException error) {
-            try {
-                database.close();
-            } catch (RuntimeException ignored) {
-            }
-            context.deleteDatabase(NAME);
-            return build(context);
-        }
-    }
-
-    private static AppDatabase build(Context context) {
         return Room.databaseBuilder(context, AppDatabase.class, NAME)
                 .addMigrations(Migrations.MIGRATION_30_31)
                 .addMigrations(Migrations.MIGRATION_31_32)
@@ -128,6 +111,7 @@ public abstract class AppDatabase extends RoomDatabase {
                 .addMigrations(Migrations.MIGRATION_36_37)
                 .addMigrations(Migrations.MIGRATION_37_38)
                 .addMigrations(Migrations.MIGRATION_38_39)
+                .addMigrations(Migrations.MIGRATION_39_40)
                 .fallbackToDestructiveMigration(true)
                 .allowMainThreadQueries().build();
     }
@@ -147,6 +131,4 @@ public abstract class AppDatabase extends RoomDatabase {
     public abstract HistoryDao getHistoryDao();
 
     public abstract PlaybackDeleteTombstoneDao getPlaybackDeleteTombstoneDao();
-
-    public abstract LineStatDao getLineStatDao();
 }

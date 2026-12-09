@@ -2,7 +2,6 @@ package com.fongmi.android.tv.line;
 
 import com.fongmi.android.tv.App;
 import com.fongmi.android.tv.bean.Flag;
-import com.fongmi.android.tv.db.AppDatabase;
 
 import java.util.ArrayList;
 import java.util.Calendar;
@@ -89,7 +88,7 @@ public final class LineStats {
     }
 
     public static LineRanking.Candidate score(String siteKey, String flag) {
-        List<LineStat> rows = AppDatabase.get().getLineStatDao().findBySite(siteKey);
+        List<LineStat> rows = LineStatDatabase.get().getLineStatDao().findBySite(siteKey);
         int slot = slot();
         double totalStalls = 0, totalPlayMs = 0;
         double slotStalls = 0, slotPlayMs = 0;
@@ -127,7 +126,7 @@ public final class LineStats {
 
     public static void prune() {
         long before = System.currentTimeMillis() - PRUNE_DAYS * 24 * 60 * 60 * 1000L;
-        AppDatabase.get().getLineStatDao().deleteOlderThan(before);
+        LineStatDatabase.get().getLineStatDao().deleteOlderThan(before);
     }
 
     private static Session session(String siteKey, String flag) {
@@ -141,13 +140,13 @@ public final class LineStats {
     private static void write(Map<String, Session> sessions) {
         long now = System.currentTimeMillis();
         for (Session session : sessions.values()) {
-            LineStat row = AppDatabase.get().getLineStatDao().find(session.siteKey, session.flag, session.slot);
+            LineStat row = LineStatDatabase.get().getLineStatDao().find(session.siteKey, session.flag, session.slot);
             if (row == null) row = new LineStat(session.siteKey, session.flag, session.slot);
             row.stalls += session.stalls;
             row.playMs += session.playMs;
             if (session.lastStallAt > row.lastStallAt) row.lastStallAt = session.lastStallAt;
             row.updatedAt = now;
-            AppDatabase.get().getLineStatDao().save(row);
+            LineStatDatabase.get().getLineStatDao().save(row);
         }
     }
 
