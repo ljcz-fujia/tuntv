@@ -28,7 +28,6 @@ public final class LineRanking {
         if (best == null || best.key().equals(currentKey)) return null;
         if (current == null) return best;
         if (current.known() && best.rate() >= current.rate()) return null;
-        if (!current.known() && !best.known()) return null;
         return best;
     }
 

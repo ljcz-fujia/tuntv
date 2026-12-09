@@ -52,6 +52,7 @@ public final class StallMonitor {
     private long guardUntil;
     private long manualAt;
     private int stillTicks;
+    private int switches;
     private boolean firstFrame;
     private boolean buffering;
     private boolean paused;
@@ -64,8 +65,9 @@ public final class StallMonitor {
     public void start() {
         if (started) return;
         started = true;
-        startAt = SystemClock.elapsedRealtime();
-        lastFlushAt = startAt;
+        switches = 0;
+        startAt = 0;
+        lastFlushAt = SystemClock.elapsedRealtime();
         handler.postDelayed(this::onTick, TICK_MS);
     }
 
@@ -91,7 +93,9 @@ public final class StallMonitor {
 
     public void onPlayingChanged(boolean playing) {
         if (!started) return;
-        if (playing && host.positionMs() > 0) firstFrame = true;
+        if (!playing) return;
+        if (startAt == 0) startAt = SystemClock.elapsedRealtime();
+        if (host.positionMs() > 0) firstFrame = true;
     }
 
     public void onSeek() {
@@ -142,6 +146,7 @@ public final class StallMonitor {
 
     private void step(long now, long delta) {
         long position = host.positionMs();
+        if (startAt == 0 && host.playing()) startAt = now;
         if (position > 0) firstFrame = true;
         if (firstFrame && host.playing()) {
             long step = Math.min(delta, 2000L);
@@ -159,7 +164,7 @@ public final class StallMonitor {
             LineStats.stall(host.siteKey(), host.flag());
             stillTicks = 0;
         }
-        if (!firstFrame && now - startAt >= STARTUP_MS && now >= guardUntil) {
+        if (startAt > 0 && !firstFrame && now - startAt >= STARTUP_MS && now >= guardUntil) {
             switchLine(now);
             lastPosition = position;
             return;
@@ -177,11 +182,13 @@ public final class StallMonitor {
     }
 
     private void switchLine(long now) {
+        if (switches >= 3) return;
+        switches++;
         LineStats.flush();
         window.reset();
         stillTicks = 0;
         firstFrame = false;
-        startAt = now;
+        startAt = 0;
         guardUntil = now + GUARD_MS;
         lastPosition = -1;
         host.onSwitchLine();
