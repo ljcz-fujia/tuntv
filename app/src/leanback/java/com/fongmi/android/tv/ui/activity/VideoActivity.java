@@ -72,6 +72,9 @@ import com.fongmi.android.tv.bean.CastVideo;
 import com.fongmi.android.tv.bean.Danmaku;
 import com.fongmi.android.tv.bean.Episode;
 import com.fongmi.android.tv.bean.Flag;
+import com.fongmi.android.tv.line.LineStats;
+import com.fongmi.android.tv.line.StallMonitor;
+import com.fongmi.android.tv.setting.LineSwitchSetting;
 import com.fongmi.android.tv.bean.History;
 import com.fongmi.android.tv.bean.Keep;
 import com.fongmi.android.tv.bean.Parse;
@@ -209,6 +212,8 @@ public class VideoActivity extends PlaybackActivity implements CustomKeyDownVod.
     private ParseAdapter mParseAdapter;
     private QuickAdapter mQuickAdapter;
     private FlagAdapter mFlagAdapter;
+    private StallMonitor mStallMonitor;
+    private boolean mAutoSwitch;
     private PartAdapter mPartAdapter;
     private LyricsController mLyrics;
     private KaraokeController mKaraoke;
@@ -584,6 +589,7 @@ public class VideoActivity extends PlaybackActivity implements CustomKeyDownVod.
         SpiderDebug.log("video-flow", "initView start sinceLaunch=%dms key=%s id=%s", getLaunchCost(start), getKey(), getId());
         if (!isCast() && hasInitialPreview()) showInitialPreview();
         super.initView(savedInstanceState);
+        createStallMonitor();
         SpiderDebug.log("video-flow", "initView after playback cost=%dms", System.currentTimeMillis() - start);
         disableLeanbackDesktopLyrics();
         mFrameParams = mBinding.video.getLayoutParams();
@@ -1138,6 +1144,10 @@ public class VideoActivity extends PlaybackActivity implements CustomKeyDownVod.
         mBinding.progressLayout.showContent();
         mBinding.name.setText(item.getName());
         mFlagAdapter.addAll(item.getFlags());
+        if (mStallMonitor != null) {
+            mStallMonitor.stop();
+            mStallMonitor.start();
+        }
         mBinding.video.requestFocus();
         App.removeCallbacks(mR4);
         checkHistory(item);
@@ -1145,6 +1155,59 @@ public class VideoActivity extends PlaybackActivity implements CustomKeyDownVod.
         checkKeepImg();
         setText(item);
         updateKeep();
+    }
+
+
+    private void createStallMonitor() {
+        mStallMonitor = new StallMonitor(new StallMonitor.Host() {
+            @Override
+            public String siteKey() {
+                return getKey();
+            }
+
+            @Override
+            public String flag() {
+                Flag item = getFlag();
+                return item == null ? "" : item.getFlag();
+            }
+
+            @Override
+            public long positionMs() {
+                PlayerManager current = player();
+                return current == null ? 0 : current.getPosition();
+            }
+
+            @Override
+            public long bufferedMs() {
+                PlayerManager current = player();
+                return current == null ? 0 : current.getBufferedDuration();
+            }
+
+            @Override
+            public boolean playing() {
+                PlayerManager current = player();
+                return current != null && current.isPlaying();
+            }
+
+            @Override
+            public void onSwitchLine() {
+                switchToSteadyLine();
+            }
+        });
+    }
+
+    private void switchToSteadyLine() {
+        if (!LineSwitchSetting.isEnabled() || mFlagAdapter == null || mFlagAdapter.getItemCount() < 2) return;
+        Flag best = LineStats.bestFlag(getKey(), mFlagAdapter.getItems(), getFlag());
+        if (best == null || best.isSelected()) return;
+        Notify.show("当前线路持续卡顿，已切换到更稳的线路");
+        mAutoSwitch = true;
+        try {
+            onItemClick(best);
+        } finally {
+            mAutoSwitch = false;
+        }
+        onRefresh();
     }
 
     private void setText(Vod item) {
@@ -1258,6 +1321,7 @@ public class VideoActivity extends PlaybackActivity implements CustomKeyDownVod.
     @Override
     public void onItemClick(Flag item) {
         if (isFinishing() || isDestroyed() || mFlagAdapter.getItemCount() == 0 || item.isSelected()) return;
+        if (mStallMonitor != null && !mAutoSwitch) mStallMonitor.onManualSelection();
         int oldPosition = mFlagAdapter.getSelectedPosition();
         mFlagAdapter.setSelected(item);
         int newPosition = mFlagAdapter.getSelectedPosition();
@@ -5490,6 +5554,7 @@ public class VideoActivity extends PlaybackActivity implements CustomKeyDownVod.
 
     @Override
     protected void onStateChanged(int state) {
+        if (mStallMonitor != null) mStallMonitor.onState(state);
         switch (state) {
             case Player.STATE_BUFFERING:
                 showProgress();
@@ -5509,6 +5574,7 @@ public class VideoActivity extends PlaybackActivity implements CustomKeyDownVod.
 
     @Override
     protected void onPlayingChanged(boolean isPlaying) {
+        if (mStallMonitor != null) mStallMonitor.onPlayingChanged(isPlaying);
         syncKaraokePosition();
         checkAudioPlayImg(isPlaying);
         if (isPlaying) {
@@ -5770,7 +5836,12 @@ public class VideoActivity extends PlaybackActivity implements CustomKeyDownVod.
     private void nextFlag(int position) {
         Flag flag = mFlagAdapter.get(position + 1);
         Notify.show(getString(R.string.play_switch_flag, flag.getFlag()));
-        onItemClick(flag);
+        mAutoSwitch = true;
+        try {
+            onItemClick(flag);
+        } finally {
+            mAutoSwitch = false;
+        }
     }
 
     private void nextSite() {
@@ -6237,6 +6308,7 @@ public class VideoActivity extends PlaybackActivity implements CustomKeyDownVod.
 
     @Override
     public void onSeekEnd(long time) {
+        if (mStallMonitor != null) mStallMonitor.onSeek();
         if (seekTo(time)) hideCenter();
         mKeyDown.reset();
     }
@@ -6364,6 +6436,7 @@ public class VideoActivity extends PlaybackActivity implements CustomKeyDownVod.
 
     @Override
     protected void onDestroy() {
+        if (mStallMonitor != null) mStallMonitor.stop();
         if (mCustomButtonPlayer != null) {
             mCustomButtonPlayer.removeCustomButtonStateListener(mCustomButtonStateListener);
             mCustomButtonPlayer = null;

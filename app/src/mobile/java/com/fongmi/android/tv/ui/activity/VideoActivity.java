@@ -78,6 +78,9 @@ import com.fongmi.android.tv.bean.CastVideo;
 import com.fongmi.android.tv.bean.Danmaku;
 import com.fongmi.android.tv.bean.Episode;
 import com.fongmi.android.tv.bean.Flag;
+import com.fongmi.android.tv.line.LineStats;
+import com.fongmi.android.tv.line.StallMonitor;
+import com.fongmi.android.tv.setting.LineSwitchSetting;
 import com.fongmi.android.tv.bean.History;
 import com.fongmi.android.tv.bean.Keep;
 import com.fongmi.android.tv.bean.Parse;
@@ -283,6 +286,8 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
     private LinearLayout mCustomPortraitButtonRow;
     private SiteViewModel mViewModel;
     private FlagAdapter mFlagAdapter;
+    private StallMonitor mStallMonitor;
+    private boolean mAutoSwitch;
     private PlayerOsdController mOsd;
     private CustomKeyDown mKeyDown;
     private List<String> mBroken;
@@ -612,6 +617,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
     @Override
     protected void initView(Bundle savedInstanceState) {
         super.initView(savedInstanceState);
+        createStallMonitor();
         mRestoringConfigurationPlayback = savedInstanceState != null;
         ViewCompat.setOnApplyWindowInsetsListener(mBinding.getRoot(), (v, insets) -> setStatusBar(insets));
         mKeyDown = CustomKeyDown.create(this, mBinding.exo);
@@ -1299,6 +1305,10 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
         item.checkContent(getContent());
         mBinding.name.setText(item.getName());
         mFlagAdapter.addAll(item.getFlags());
+        if (mStallMonitor != null) {
+            mStallMonitor.stop();
+            mStallMonitor.start();
+        }
         App.removeCallbacks(mR4);
         checkHistory(item);
         setAudioStageVisible(shouldUseImmersiveAudio());
@@ -1307,6 +1317,59 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
         checkKeepImg();
         setText(item);
         updateKeep();
+    }
+
+
+    private void createStallMonitor() {
+        mStallMonitor = new StallMonitor(new StallMonitor.Host() {
+            @Override
+            public String siteKey() {
+                return getKey();
+            }
+
+            @Override
+            public String flag() {
+                Flag item = getFlag();
+                return item == null ? "" : item.getFlag();
+            }
+
+            @Override
+            public long positionMs() {
+                PlayerManager current = player();
+                return current == null ? 0 : current.getPosition();
+            }
+
+            @Override
+            public long bufferedMs() {
+                PlayerManager current = player();
+                return current == null ? 0 : current.getBufferedDuration();
+            }
+
+            @Override
+            public boolean playing() {
+                PlayerManager current = player();
+                return current != null && current.isPlaying();
+            }
+
+            @Override
+            public void onSwitchLine() {
+                switchToSteadyLine();
+            }
+        });
+    }
+
+    private void switchToSteadyLine() {
+        if (!LineSwitchSetting.isEnabled() || mFlagAdapter == null || mFlagAdapter.getItemCount() < 2) return;
+        Flag best = LineStats.bestFlag(getKey(), mFlagAdapter.getItems(), getFlag());
+        if (best == null || best.isSelected()) return;
+        Notify.show("当前线路持续卡顿，已切换到更稳的线路");
+        mAutoSwitch = true;
+        try {
+            onItemClick(best);
+        } finally {
+            mAutoSwitch = false;
+        }
+        onRefresh();
     }
 
     private void setText(Vod item) {
@@ -1443,6 +1506,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
     @Override
     public void onItemClick(Flag item) {
         if (item.isSelected()) return;
+        if (mStallMonitor != null && !mAutoSwitch) mStallMonitor.onManualSelection();
         mFlagAdapter.setSelected(item);
         scrollToPosition(mBinding.flag, mFlagAdapter.getPosition());
         setEpisodeAdapter(item.getEpisodes());
@@ -5781,6 +5845,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
 
     @Override
     protected void onStateChanged(int state) {
+        if (mStallMonitor != null) mStallMonitor.onState(state);
         debugPlaybackControl("stateChanged=" + state);
         debugLyricsLoop("stateChanged=" + state, true);
         switch (state) {
@@ -5804,6 +5869,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
 
     @Override
     protected void onPlayingChanged(boolean isPlaying) {
+        if (mStallMonitor != null) mStallMonitor.onPlayingChanged(isPlaying);
         debugPlaybackControl("playingChanged=" + isPlaying);
         debugLyricsLoop("playingChanged=" + isPlaying, true);
         syncLyricsPlaybackState(isPlaying);
@@ -5820,6 +5886,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
 
     @Override
     protected void onPlayerPositionDiscontinuity(Player.PositionInfo oldPosition, Player.PositionInfo newPosition, int reason) {
+        if (mStallMonitor != null && reason == Player.POSITION_DISCONTINUITY_REASON_SEEK) mStallMonitor.onSeek();
         debugPlaybackControl("positionDiscontinuity=" + reason + " old=" + oldPosition.positionMs + " new=" + newPosition.positionMs);
         debugLyricsLoop("positionDiscontinuity=" + reason, true);
         syncLyricsPlaybackState(player().isPlaying());
@@ -6180,7 +6247,12 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
     private void nextFlag(int position) {
         Flag flag = mFlagAdapter.get(position + 1);
         Notify.show(getString(R.string.play_switch_flag, flag.getFlag()));
-        onItemClick(flag);
+        mAutoSwitch = true;
+        try {
+            onItemClick(flag);
+        } finally {
+            mAutoSwitch = false;
+        }
     }
 
     private void nextSite() {
@@ -6356,6 +6428,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
 
     @Override
     public void onSeekEnd(long time) {
+        if (mStallMonitor != null) mStallMonitor.onSeek();
         seekTo(time);
     }
 
@@ -6564,6 +6637,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
 
     @Override
     protected void onDestroy() {
+        if (mStallMonitor != null) mStallMonitor.stop();
         if (mCustomButtonPlayer != null) {
             mCustomButtonPlayer.removeCustomButtonStateListener(mCustomButtonStateListener);
             mCustomButtonPlayer = null;
