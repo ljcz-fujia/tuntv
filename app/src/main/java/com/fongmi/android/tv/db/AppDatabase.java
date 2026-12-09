@@ -103,6 +103,21 @@ public abstract class AppDatabase extends RoomDatabase {
     }
 
     private static AppDatabase create(Context context) {
+        AppDatabase database = build(context);
+        try {
+            database.getOpenHelper().getWritableDatabase();
+            return database;
+        } catch (RuntimeException error) {
+            try {
+                database.close();
+            } catch (RuntimeException ignored) {
+            }
+            context.deleteDatabase(NAME);
+            return build(context);
+        }
+    }
+
+    private static AppDatabase build(Context context) {
         return Room.databaseBuilder(context, AppDatabase.class, NAME)
                 .addMigrations(Migrations.MIGRATION_30_31)
                 .addMigrations(Migrations.MIGRATION_31_32)
