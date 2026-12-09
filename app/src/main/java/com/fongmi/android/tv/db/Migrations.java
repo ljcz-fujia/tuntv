@@ -71,4 +71,13 @@ public class Migrations {
             database.execSQL("CREATE TABLE IF NOT EXISTS `line_stat` (`siteKey` TEXT NOT NULL, `flag` TEXT NOT NULL, `slot` INTEGER NOT NULL, `stalls` INTEGER NOT NULL, `playMs` INTEGER NOT NULL, `lastStallAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`siteKey`, `flag`, `slot`))");
         }
     };
+
+    public static final Migration MIGRATION_38_39 = new Migration(38, 39) {
+        @Override
+        public void migrate(@NonNull SupportSQLiteDatabase database) {
+            database.execSQL("CREATE TABLE IF NOT EXISTS `line_stat` (`siteKey` TEXT NOT NULL, `flag` TEXT NOT NULL, `slot` INTEGER NOT NULL, `stalls` INTEGER NOT NULL, `playMs` INTEGER NOT NULL, `lastStallAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`siteKey`, `flag`, `slot`))");
+            database.execSQL("DROP TABLE IF EXISTS `line_probe`");
+            database.execSQL("DROP TABLE IF EXISTS `line_blocklist`");
+        }
+    };
 }
