@@ -153,7 +153,8 @@ public final class MediaControlDiagnostics {
     public static String info(Context context) {
         StringBuilder builder = new StringBuilder();
         builder.append("TunTV ").append(BuildConfig.VERSION_NAME)
-                .append(" (").append(BuildConfig.VERSION_CODE).append(")\n");
+                .append(" (").append(BuildConfig.VERSION_CODE).append(")")
+                .append(BuildConfig.LITE_BUILD ? " LITE" : "").append("\n");
         if (context != null) {
             builder.append("Device: ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL).append('\n');
             builder.append("Android: ").append(Build.VERSION.RELEASE)

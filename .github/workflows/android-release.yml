@@ -35,6 +35,11 @@ on:
         required: false
         default: true
         type: boolean
+      lite:
+        description: "Lite APK without bundled MPV native libs (smaller APK for MiTV installer size limits)"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
@@ -114,6 +119,9 @@ jobs:
             TAG_DEFAULT="v${VERSION_NAME}-$(date +%Y%m%d%H%M)"
             TAG_EXPECT="v${VERSION_NAME}-yyyyMMddHHmm"
           fi
+          if [ "${{ inputs.lite }}" = "true" ]; then
+            APK_SUFFIX="${APK_SUFFIX}-lite"
+          fi
           TAG="${{ inputs.release_tag }}"
           if [ -z "$TAG" ]; then
             TAG="$TAG_DEFAULT"
@@ -168,6 +176,7 @@ jobs:
         env:
           WEBHTV_RELEASE_TAG: ${{ steps.meta.outputs.tag }}
           WEBHTV_APK_SUFFIX: ${{ steps.meta.outputs.apk_suffix }}
+          TUNTV_LITE: ${{ inputs.lite }}
         run: |
           chmod +x ./gradlew
           rm -rf Release/apk
