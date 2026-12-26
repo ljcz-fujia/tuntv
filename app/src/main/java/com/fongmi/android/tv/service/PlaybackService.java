@@ -36,6 +36,7 @@ import com.fongmi.android.tv.player.lyrics.DesktopLyricsWindow;
 import com.fongmi.android.tv.player.lyrics.LyricsLine;
 import com.fongmi.android.tv.player.lyrics.LyricsResult;
 import com.fongmi.android.tv.server.Server;
+import com.fongmi.android.tv.utils.MediaControlDiagnostics;
 import com.fongmi.android.tv.utils.Task;
 import com.github.catvod.crawler.SpiderDebug;
 import com.google.common.collect.ImmutableList;
@@ -106,6 +107,8 @@ public class PlaybackService extends MediaLibraryService implements MediaLibrary
     public void onCreate() {
         long start = System.currentTimeMillis();
         super.onCreate();
+        MediaControlDiagnostics.ensureReceiver(this);
+        MediaControlDiagnostics.record("SVC", "PlaybackService onCreate");
         if (SpiderDebug.isEnabled()) SpiderDebug.log("playback-flow", "service onCreate start");
         running = true;
         player = new PlayerManager(this);
@@ -120,6 +123,7 @@ public class PlaybackService extends MediaLibraryService implements MediaLibrary
         EventBus.getDefault().register(this);
         Server.get().setService(this);
         setupNotification();
+        addSession(session);
         if (SpiderDebug.isEnabled()) SpiderDebug.log("playback-flow", "service onCreate end cost=%dms", System.currentTimeMillis() - start);
     }
 
@@ -147,7 +151,13 @@ public class PlaybackService extends MediaLibraryService implements MediaLibrary
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         if (SpiderDebug.isEnabled()) SpiderDebug.log("playback-lifecycle", "service startCommand action=%s flags=%d startId=%d %s", intent == null ? null : intent.getAction(), flags, startId, serviceState());
-        if (intent != null) handleAction(intent.getAction());
+        if (intent != null) {
+            String action = intent.getAction();
+            if (Intent.ACTION_MEDIA_BUTTON.equals(action) || intent.hasExtra(Intent.EXTRA_KEY_EVENT)) {
+                MediaControlDiagnostics.record("SVC", "startCommand action=" + action + " extras=" + intent.getExtras());
+            }
+            handleAction(action);
+        }
         return super.onStartCommand(intent, flags, startId);
     }
 
@@ -197,6 +207,7 @@ public class PlaybackService extends MediaLibraryService implements MediaLibrary
     @Override
     public void onDisconnected(@NonNull MediaSession session, @NonNull MediaSession.ControllerInfo controller) {
         if (SpiderDebug.isEnabled()) SpiderDebug.log("playback-lifecycle", "service controller disconnected package=%s %s", controller.getPackageName(), serviceState());
+        MediaControlDiagnostics.record("SESSION", "onDisconnected pkg=" + controller.getPackageName());
         if (controller.getPackageName().equals(getPackageName())) return;
         tryShutdown();
     }
@@ -295,6 +306,7 @@ public class PlaybackService extends MediaLibraryService implements MediaLibrary
     @NonNull
     @Override
     public MediaSession.ConnectionResult onConnect(@NonNull MediaSession session, @NonNull MediaSession.ControllerInfo controller) {
+        MediaControlDiagnostics.record("SESSION", "onConnect pkg=" + controller.getPackageName() + " uid=" + controller.getUid());
         SessionCommands commands = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon().add(COMMAND_REPEAT).build();
         return new MediaLibrarySession.ConnectionResult.AcceptedResultBuilder(session).setAvailableSessionCommands(commands).build();
     }
@@ -464,27 +476,80 @@ public class PlaybackService extends MediaLibraryService implements MediaLibrary
             }
 
             @Override
+            public void play() {
+                MediaControlDiagnostics.record("CMD", "player.play()");
+                super.play();
+            }
+
+            @Override
+            public void pause() {
+                MediaControlDiagnostics.record("CMD", "player.pause()");
+                super.pause();
+            }
+
+            @Override
+            public void setPlayWhenReady(boolean playWhenReady) {
+                MediaControlDiagnostics.record("CMD", "player.setPlayWhenReady(" + playWhenReady + ")");
+                super.setPlayWhenReady(playWhenReady);
+            }
+
+            @Override
+            public void prepare() {
+                MediaControlDiagnostics.record("CMD", "player.prepare()");
+                super.prepare();
+            }
+
+            @Override
+            public void seekForward() {
+                MediaControlDiagnostics.record("CMD", "player.seekForward()");
+                super.seekForward();
+            }
+
+            @Override
+            public void seekBack() {
+                MediaControlDiagnostics.record("CMD", "player.seekBack()");
+                super.seekBack();
+            }
+
+            @Override
+            public void seekTo(long positionMs) {
+                MediaControlDiagnostics.record("CMD", "player.seekTo(" + positionMs + ")");
+                super.seekTo(positionMs);
+            }
+
+            @Override
+            public void seekTo(int mediaItemIndex, long positionMs) {
+                MediaControlDiagnostics.record("CMD", "player.seekTo(" + mediaItemIndex + "," + positionMs + ")");
+                super.seekTo(mediaItemIndex, positionMs);
+            }
+
+            @Override
             public void seekToPrevious() {
+                MediaControlDiagnostics.record("CMD", "player.seekToPrevious()");
                 dispatchPrev();
             }
 
             @Override
             public void seekToPreviousMediaItem() {
+                MediaControlDiagnostics.record("CMD", "player.seekToPreviousMediaItem()");
                 dispatchPrev();
             }
 
             @Override
             public void seekToNext() {
+                MediaControlDiagnostics.record("CMD", "player.seekToNext()");
                 dispatchNext();
             }
 
             @Override
             public void seekToNextMediaItem() {
+                MediaControlDiagnostics.record("CMD", "player.seekToNextMediaItem()");
                 dispatchNext();
             }
 
             @Override
             public void stop() {
+                MediaControlDiagnostics.record("CMD", "player.stop()");
                 dispatchStop();
             }
 

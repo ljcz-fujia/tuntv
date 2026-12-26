@@ -1520,4 +1520,9 @@
 
     <string name="player_audio_badge_queue">佇列</string>
     <string name="player_audio_repeat">循環</string>
+    <string name="setting_control_diagnostics">控制診斷</string>
+    <string name="media_diag_title">媒體控制診斷</string>
+    <string name="media_diag_hint">播放影片時用小愛或遙控器操作，再回到這裡查看收到的按鍵、廣播和媒體工作階段命令（最新在上）。</string>
+    <string name="media_diag_refresh">重新整理</string>
+    <string name="media_diag_clear">清除記錄</string>
 </resources>

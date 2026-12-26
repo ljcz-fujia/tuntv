@@ -65,6 +65,7 @@ import com.fongmi.android.tv.ui.dialog.PlayerKernelDialog;
 import com.fongmi.android.tv.ui.dialog.SubtitleDialog;
 import com.fongmi.android.tv.ui.dialog.TrackDialog;
 import com.fongmi.android.tv.utils.Clock;
+import com.fongmi.android.tv.utils.MediaControlDiagnostics;
 import com.fongmi.android.tv.utils.ImgUtil;
 import com.fongmi.android.tv.utils.Notify;
 import com.fongmi.android.tv.utils.ResUtil;
@@ -163,6 +164,7 @@ public class LiveActivity extends PlaybackActivity implements GroupAdapter.OnCli
     @Override
     protected void initView(Bundle savedInstanceState) {
         super.initView(savedInstanceState);
+        MediaControlDiagnostics.ensureReceiver(this);
         mClock = Clock.create(mBinding.widget.clock);
         mKeyDown = CustomKeyDownLive.create(this);
         mObserveEpg = this::setEpg;
@@ -1065,10 +1067,57 @@ public class LiveActivity extends PlaybackActivity implements GroupAdapter.OnCli
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
+        if (handleMediaControlKey(event)) return true;
         if (isVisible(mBinding.control.getRoot())) setR1Callback();
         if (isVisible(mBinding.control.getRoot())) mFocus2 = getCurrentFocus();
         if (mKeyDown.hasEvent(event) && service() != null) mKeyDown.onKeyDown(event);
         return super.dispatchKeyEvent(event);
+    }
+
+    private boolean handleMediaControlKey(KeyEvent event) {
+        if (event == null) return false;
+        int keyCode = event.getKeyCode();
+        if (MediaControlDiagnostics.isVoiceAssistKey(keyCode)) {
+            MediaControlDiagnostics.recordKeyEvent("LiveActivity", event);
+            return false;
+        }
+        if (!MediaControlDiagnostics.isMediaKey(keyCode)) return false;
+        MediaControlDiagnostics.recordKeyEvent("LiveActivity", event);
+        if (event.getAction() == KeyEvent.ACTION_DOWN) {
+            boolean first = event.getRepeatCount() == 0;
+            boolean ready = service() != null && player() != null && !player().isEmpty();
+            switch (keyCode) {
+                case KeyEvent.KEYCODE_MEDIA_PLAY:
+                    if (first && ready) onPlay();
+                    break;
+                case KeyEvent.KEYCODE_MEDIA_PAUSE:
+                    if (first && ready) onPaused();
+                    break;
+                case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE:
+                case KeyEvent.KEYCODE_HEADSETHOOK:
+                    if (first && ready) {
+                        if (player().isPlaying()) onPaused();
+                        else onPlay();
+                    }
+                    break;
+                case KeyEvent.KEYCODE_MEDIA_STOP:
+                    if (first && service() != null) finish();
+                    break;
+                case KeyEvent.KEYCODE_MEDIA_NEXT:
+                    if (first && ready) nextChannel();
+                    break;
+                case KeyEvent.KEYCODE_MEDIA_PREVIOUS:
+                    if (first && ready) prevChannel();
+                    break;
+                case KeyEvent.KEYCODE_MEDIA_FAST_FORWARD:
+                    if (ready && !player().isLive() && controller() != null) controller().seekForward();
+                    break;
+                case KeyEvent.KEYCODE_MEDIA_REWIND:
+                    if (ready && !player().isLive() && controller() != null) controller().seekBack();
+                    break;
+            }
+        }
+        return true;
     }
 
     @Override

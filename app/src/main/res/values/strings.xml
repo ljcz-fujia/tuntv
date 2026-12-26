@@ -1544,4 +1544,9 @@
 
     <string name="player_audio_badge_queue">Queue</string>
     <string name="player_audio_repeat">Repeat</string>
+    <string name="setting_control_diagnostics">Control diagnostics</string>
+    <string name="media_diag_title">Media control diagnostics</string>
+    <string name="media_diag_hint">Play a video and use XiaoAi or the remote, then return here to see received keys, broadcasts and media-session commands. Newest first.</string>
+    <string name="media_diag_refresh">Refresh</string>
+    <string name="media_diag_clear">Clear log</string>
 </resources>

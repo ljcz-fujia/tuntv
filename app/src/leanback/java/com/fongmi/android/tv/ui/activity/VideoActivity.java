@@ -146,6 +146,7 @@ import com.fongmi.android.tv.utils.Clock;
 import com.fongmi.android.tv.utils.FileChooser;
 import com.fongmi.android.tv.utils.ImgUtil;
 import com.fongmi.android.tv.utils.KeyUtil;
+import com.fongmi.android.tv.utils.MediaControlDiagnostics;
 import com.fongmi.android.tv.utils.Notify;
 import com.fongmi.android.tv.utils.ResUtil;
 import com.fongmi.android.tv.utils.Sniffer;
@@ -589,6 +590,7 @@ public class VideoActivity extends PlaybackActivity implements CustomKeyDownVod.
         SpiderDebug.log("video-flow", "initView start sinceLaunch=%dms key=%s id=%s", getLaunchCost(start), getKey(), getId());
         if (!isCast() && hasInitialPreview()) showInitialPreview();
         super.initView(savedInstanceState);
+        MediaControlDiagnostics.ensureReceiver(this);
         createStallMonitor();
         SpiderDebug.log("video-flow", "initView after playback cost=%dms", System.currentTimeMillis() - start);
         disableLeanbackDesktopLyrics();
@@ -6033,6 +6035,7 @@ public class VideoActivity extends PlaybackActivity implements CustomKeyDownVod.
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
+        if (handleMediaControlKey(event)) return true;
         if (dispatchDiscMenuKey(event)) return true;
         if (KeyUtil.isActionUp(event) && KeyUtil.isBackKey(event) && mBinding.lutQuick.hideIfVisible()) return true;
         if (isVisible(mBinding.lutQuick)) return dispatchLutQuickKey(event);
@@ -6043,9 +6046,53 @@ public class VideoActivity extends PlaybackActivity implements CustomKeyDownVod.
         if (onEpisodeKey(event)) return true;
         if (mAudioStageVisible && isGone(mBinding.control.getRoot()) && dispatchAudioStageKey(event)) return true;
         if (isFullscreen() && isGone(mBinding.control.getRoot()) && mKeyDown.hasEvent(event) && service() != null) return mKeyDown.onKeyDown(event);
-        if (KeyUtil.isMediaFastForward(event)) return onSeekForward();
-        if (KeyUtil.isMediaRewind(event)) return onSeekBack();
         return super.dispatchKeyEvent(event);
+    }
+
+    private boolean handleMediaControlKey(KeyEvent event) {
+        if (event == null) return false;
+        int keyCode = event.getKeyCode();
+        if (MediaControlDiagnostics.isVoiceAssistKey(keyCode)) {
+            MediaControlDiagnostics.recordKeyEvent("VideoActivity", event);
+            return false;
+        }
+        if (!MediaControlDiagnostics.isMediaKey(keyCode)) return false;
+        MediaControlDiagnostics.recordKeyEvent("VideoActivity", event);
+        if (event.getAction() == KeyEvent.ACTION_DOWN) {
+            boolean first = event.getRepeatCount() == 0;
+            boolean ready = service() != null && player() != null && !player().isEmpty();
+            switch (keyCode) {
+                case KeyEvent.KEYCODE_MEDIA_PLAY:
+                    if (first && ready) onPlay();
+                    break;
+                case KeyEvent.KEYCODE_MEDIA_PAUSE:
+                    if (first && ready) onPaused();
+                    break;
+                case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE:
+                case KeyEvent.KEYCODE_HEADSETHOOK:
+                    if (first && ready) {
+                        if (player().isPlaying()) onPaused();
+                        else onPlay();
+                    }
+                    break;
+                case KeyEvent.KEYCODE_MEDIA_STOP:
+                    if (first && service() != null) finishVideoPlayback();
+                    break;
+                case KeyEvent.KEYCODE_MEDIA_NEXT:
+                    if (first && ready && mEpisodeAdapter != null) checkNext();
+                    break;
+                case KeyEvent.KEYCODE_MEDIA_PREVIOUS:
+                    if (first && ready && mEpisodeAdapter != null) checkPrev();
+                    break;
+                case KeyEvent.KEYCODE_MEDIA_FAST_FORWARD:
+                    if (controller() != null) onSeekForward();
+                    break;
+                case KeyEvent.KEYCODE_MEDIA_REWIND:
+                    if (controller() != null) onSeekBack();
+                    break;
+            }
+        }
+        return true;
     }
 
     private boolean dispatchAudioStageKey(KeyEvent event) {
