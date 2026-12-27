@@ -3,7 +3,9 @@ package com.fongmi.android.tv.utils;
 import android.Manifest;
 import android.accounts.Account;
 import android.accounts.AccountManager;
+import android.content.ComponentName;
 import android.content.Context;
+import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.net.Uri;
@@ -352,6 +354,10 @@ public final class XiaoAiVoiceBridge {
         if (command == null) return;
         MediaControlDiagnostics.record("VOICE", "query=\"" + truncate(query, 60) + "\" -> " + command.action
                 + (command.seekMs != 0 ? " " + command.seekMs + "ms" : ""));
+        // The command is already recognized by XiaoAi; cut its "not supported"
+        // spoken reply while TunTV performs the action. Best-effort: some
+        // firmware versions reject third-party calls to this service.
+        stopXiaoAiSpeech(App.get());
         App.post(() -> {
             Host active;
             synchronized (LOCK) {
@@ -361,6 +367,24 @@ public final class XiaoAiVoiceBridge {
             if (!active.isVoiceActive()) return;
             active.onVoiceAction(command.action, command.seekMs);
         });
+    }
+
+    private static void stopXiaoAiSpeech(Context context) {
+        if (context == null) return;
+        final Context app = context.getApplicationContext();
+        for (int i = 0; i < 10; i++) {
+            final boolean log = i == 0;
+            App.post(() -> {
+                try {
+                    Intent intent = new Intent("com.xiaomi.mitv.voice.STOPSPEAKING");
+                    intent.setComponent(new ComponentName("com.xiaomi.voicecontrol", "com.xiaomi.voicecontrol.VoiceControlService"));
+                    ComponentName started = app.startService(intent);
+                    if (log) MediaControlDiagnostics.record("VOICE", started == null ? "stop-speaking unavailable" : "stop-speaking sent");
+                } catch (Throwable error) {
+                    if (log) MediaControlDiagnostics.record("VOICE", "stop-speaking error " + error.getClass().getSimpleName());
+                }
+            }, i * 150L);
+        }
     }
 
     static VoiceCommand parse(String raw) {
