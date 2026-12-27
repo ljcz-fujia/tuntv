@@ -1541,4 +1541,5 @@
     <string name="media_diag_hint">播放视频时用小爱或遥控器操作，再回到这里查看收到的按键、广播和媒体会话命令（最新在上）。</string>
     <string name="media_diag_refresh">刷新</string>
     <string name="media_diag_clear">清除记录</string>
+    <string name="media_diag_xiaoai">授权账号/测试小爱</string>
 </resources>

@@ -37,6 +37,7 @@ import com.fongmi.android.tv.player.lyrics.LyricsLine;
 import com.fongmi.android.tv.player.lyrics.LyricsResult;
 import com.fongmi.android.tv.server.Server;
 import com.fongmi.android.tv.utils.MediaControlDiagnostics;
+import com.fongmi.android.tv.utils.XiaoAiVoiceBridge;
 import com.fongmi.android.tv.utils.Task;
 import com.github.catvod.crawler.SpiderDebug;
 import com.google.common.collect.ImmutableList;
@@ -51,7 +52,7 @@ import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
 
-public class PlaybackService extends MediaLibraryService implements MediaLibrarySession.Callback, PlayerManager.Callback {
+public class PlaybackService extends MediaLibraryService implements MediaLibrarySession.Callback, PlayerManager.Callback, XiaoAiVoiceBridge.Host {
 
     public static final String LOCAL_BIND_ACTION = BuildConfig.APPLICATION_ID.concat(".LOCAL_BIND");
 
@@ -124,6 +125,7 @@ public class PlaybackService extends MediaLibraryService implements MediaLibrary
         Server.get().setService(this);
         setupNotification();
         addSession(session);
+        XiaoAiVoiceBridge.start(this);
         if (SpiderDebug.isEnabled()) SpiderDebug.log("playback-flow", "service onCreate end cost=%dms", System.currentTimeMillis() - start);
     }
 
@@ -215,6 +217,7 @@ public class PlaybackService extends MediaLibraryService implements MediaLibrary
     @Override
     public void onDestroy() {
         if (SpiderDebug.isEnabled()) SpiderDebug.log("playback-lifecycle", "service destroy before %s", serviceState());
+        XiaoAiVoiceBridge.stop(this);
         running = false;
         player.prepareTerminalRelease();
         PlaybackEventCollector.get().onStop(player);
@@ -405,6 +408,55 @@ public class PlaybackService extends MediaLibraryService implements MediaLibrary
     public void dispatchAudio() {
         if (!isPlayerAvailable()) return;
         dispatch(NavigationCallback::onAudio);
+    }
+
+    @Override
+    public boolean isVoiceActive() {
+        return isPlayerAvailable() && hasNavigationCallback() && isNavigationOwner()
+                && player.getCurrentMediaItem() != null
+                && player.getPlaybackState() != Player.STATE_IDLE;
+    }
+
+    @Override
+    public void onVoiceAction(String action, long seekMs) {
+        if (!isPlayerAvailable()) return;
+        switch (action) {
+            case XiaoAiVoiceBridge.ACTION_PAUSE:
+                player.pause();
+                break;
+            case XiaoAiVoiceBridge.ACTION_PLAY:
+                if (player.getPlaybackState() == Player.STATE_ENDED) dispatchReplay();
+                else player.play();
+                break;
+            case XiaoAiVoiceBridge.ACTION_TOGGLE:
+                if (player.isPlaying()) player.pause();
+                else if (player.getPlaybackState() == Player.STATE_ENDED) dispatchReplay();
+                else player.play();
+                break;
+            case XiaoAiVoiceBridge.ACTION_NEXT:
+                dispatchNext();
+                break;
+            case XiaoAiVoiceBridge.ACTION_PREV:
+                dispatchPrev();
+                break;
+            case XiaoAiVoiceBridge.ACTION_STOP:
+                dispatchStop();
+                break;
+            case XiaoAiVoiceBridge.ACTION_SEEK:
+                seekBy(seekMs);
+                break;
+        }
+        MediaControlDiagnostics.record("VOICE", "executed " + action + (seekMs != 0 ? " " + seekMs + "ms" : ""));
+    }
+
+    private void seekBy(long deltaMs) {
+        if (deltaMs == 0 || player.isLive()) return;
+        long position = Math.max(0, player.getPosition());
+        long duration = player.getDuration();
+        long target = position + deltaMs;
+        if (target < 0) target = 0;
+        if (duration > 0 && target > duration) target = duration;
+        player.seekTo(target);
     }
 
     private void dispatch(Consumer<NavigationCallback> action) {

@@ -1525,4 +1525,5 @@
     <string name="media_diag_hint">播放影片時用小愛或遙控器操作，再回到這裡查看收到的按鍵、廣播和媒體工作階段命令（最新在上）。</string>
     <string name="media_diag_refresh">重新整理</string>
     <string name="media_diag_clear">清除記錄</string>
+    <string name="media_diag_xiaoai">授權帳號/測試小愛</string>
 </resources>

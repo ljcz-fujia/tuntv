@@ -1549,4 +1549,5 @@
     <string name="media_diag_hint">Play a video and use XiaoAi or the remote, then return here to see received keys, broadcasts and media-session commands. Newest first.</string>
     <string name="media_diag_refresh">Refresh</string>
     <string name="media_diag_clear">Clear log</string>
+    <string name="media_diag_xiaoai">Allow account / test XiaoAi</string>
 </resources>
