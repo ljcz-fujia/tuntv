@@ -18,6 +18,8 @@ import com.github.catvod.utils.Prefers;
 
 import org.json.JSONObject;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -121,7 +123,20 @@ public final class XiaoAiVoiceBridge {
 
     public static String status(Context context) {
         boolean permission = hasPermission(context);
-        String accountState = permission ? (findAccountName(context) != null ? "已找到" : "未找到") : "未检查";
+        String accountState = "未检查";
+        if (permission) {
+            List<Account> accounts = readAccounts(context);
+            boolean xiaomi = false;
+            for (Account item : accounts) {
+                if (isXiaomi(item)) {
+                    xiaomi = true;
+                    break;
+                }
+            }
+            if (accounts.isEmpty()) accountState = "0 个账号";
+            else if (xiaomi) accountState = "已找到小米账号";
+            else accountState = "非小米账号(" + accounts.size() + ")";
+        }
         String serviceState;
         synchronized (LOCK) {
             if (host == null || !running) serviceState = "未启动";
@@ -139,23 +154,35 @@ public final class XiaoAiVoiceBridge {
                 + (error.isEmpty() ? "" : " | " + error);
     }
 
-    public static String findAccountName(Context context) {
-        if (context == null || !hasPermission(context)) return null;
+    private static boolean isXiaomi(Account item) {
+        if (item == null || TextUtils.isEmpty(item.name) || item.type == null) return false;
+        return item.type.toLowerCase(Locale.US).contains("xiaomi");
+    }
+
+    private static List<Account> readAccounts(Context context) {
+        List<Account> result = new ArrayList<>();
+        if (context == null || !hasPermission(context)) return result;
         try {
-            AccountManager manager = AccountManager.get(context.getApplicationContext());
-            Account[] accounts = manager.getAccounts();
-            Account fallback = null;
-            for (Account item : accounts) {
-                if (item == null || TextUtils.isEmpty(item.name) || item.type == null) continue;
-                String type = item.type.toLowerCase(Locale.US);
-                if ("com.xiaomi".equals(type)) return item.name;
-                if (type.contains("xiaomi")) fallback = item;
-            }
-            return fallback == null ? null : fallback.name;
+            Account[] accounts = AccountManager.get(context.getApplicationContext()).getAccounts();
+            if (accounts == null) return result;
+            for (Account item : accounts) if (isXiaomi(item)) result.add(item);
+            for (Account item : accounts) if (!isXiaomi(item) && item != null && !TextUtils.isEmpty(item.name)) result.add(item);
         } catch (Throwable error) {
             setError("账号读取失败: " + error.getClass().getSimpleName());
-            return null;
         }
+        return result;
+    }
+
+    public static String findAccountName(Context context) {
+        List<Account> accounts = readAccounts(context);
+        for (Account item : accounts) if (isXiaomi(item)) return item.name;
+        return accounts.isEmpty() ? null : accounts.get(0).name;
+    }
+
+    private static Cursor queryHistory(Context context, String userId) {
+        return context.getContentResolver().query(Uri.parse(HISTORY_URI), null,
+                "userId=? AND dialog_id=? AND pageSize=? AND timestamp",
+                new String[]{userId, "", "6", "0"}, null);
     }
 
     public static void probe(Context context) {
@@ -166,23 +193,75 @@ public final class XiaoAiVoiceBridge {
             MediaControlDiagnostics.record("VOICE", "probe: GET_ACCOUNTS not granted");
             return;
         }
-        String name = findAccountName(app);
-        if (name == null) {
-            MediaControlDiagnostics.record("VOICE", "probe: no xiaomi account");
-            return;
+        List<Account> accounts = readAccounts(app);
+        StringBuilder types = new StringBuilder();
+        for (Account item : accounts) {
+            if (types.length() > 0) types.append(',');
+            types.append(item.type);
         }
-        MediaControlDiagnostics.record("VOICE", "probe: account found");
-        Cursor cursor = null;
-        try {
-            cursor = app.getContentResolver().query(Uri.parse(HISTORY_URI), null,
-                    "userId=? AND dialog_id=? AND pageSize=? AND timestamp",
-                    new String[]{name, "", "6", "0"}, null);
-            if (cursor == null) {
-                MediaControlDiagnostics.record("VOICE", "probe: provider returned null");
-                return;
+        MediaControlDiagnostics.record("VOICE", "accounts count=" + accounts.size() + " types=[" + types + "]");
+        List<String> labels = new ArrayList<>();
+        List<String> ids = new ArrayList<>();
+        for (int i = 0; i < accounts.size(); i++) {
+            labels.add(isXiaomi(accounts.get(i)) ? "xiaomi" : "account" + (i + 1));
+            ids.add(accounts.get(i).name);
+        }
+        labels.add("empty");
+        ids.add("");
+        String working = null;
+        for (int i = 0; i < ids.size(); i++) {
+            Cursor cursor = null;
+            try {
+                cursor = queryHistory(app, ids.get(i));
+                if (cursor == null) {
+                    MediaControlDiagnostics.record("VOICE", "probe user=" + labels.get(i) + " rows=null");
+                    continue;
+                }
+                int count = cursor.getCount();
+                MediaControlDiagnostics.record("VOICE", "probe user=" + labels.get(i) + " rows=" + count);
+                if (count > 0) {
+                    if (working == null) working = ids.get(i);
+                    dumpRows(cursor, labels.get(i));
+                }
+            } catch (Throwable error) {
+                MediaControlDiagnostics.record("VOICE", "probe user=" + labels.get(i) + " error=" + shortError(error));
+            } finally {
+                if (cursor != null) cursor.close();
             }
-            int count = cursor.getCount();
-            MediaControlDiagnostics.record("VOICE", "probe: rows=" + count);
+        }
+        Cursor raw = null;
+        try {
+            raw = app.getContentResolver().query(Uri.parse(HISTORY_URI), null, null, null, null);
+            if (raw == null) {
+                MediaControlDiagnostics.record("VOICE", "probe no-selection rows=null");
+            } else {
+                MediaControlDiagnostics.record("VOICE", "probe no-selection rows=" + raw.getCount());
+                if (raw.getCount() > 0) {
+                    if (working == null) working = ids.get(0);
+                    dumpRows(raw, "all");
+                }
+            }
+        } catch (Throwable error) {
+            MediaControlDiagnostics.record("VOICE", "probe no-selection error=" + shortError(error));
+        } finally {
+            if (raw != null) raw.close();
+        }
+        if (working != null) {
+            synchronized (LOCK) {
+                account = working;
+                lastError = "";
+            }
+        } else {
+            synchronized (LOCK) {
+                account = null;
+                lastError = "未找到可用的 userId";
+            }
+            MediaControlDiagnostics.record("VOICE", "probe: no working userId");
+        }
+    }
+
+    private static void dumpRows(Cursor cursor, String label) {
+        try {
             int shown = 0;
             while (cursor.moveToNext() && shown < 6) {
                 int instructionIndex = cursor.getColumnIndex("instruction");
@@ -197,20 +276,20 @@ public final class XiaoAiVoiceBridge {
                 String instructionName = header == null ? "" : header.optString("name");
                 JSONObject payload = instruction.optJSONObject("payload");
                 String text = payload == null ? "" : payload.optString("text").trim();
-                MediaControlDiagnostics.record("VOICE", "row " + namespace + "." + instructionName
+                MediaControlDiagnostics.record("VOICE", "row[" + label + "] " + namespace + "." + instructionName
                         + (text.isEmpty() ? "" : " text=\"" + truncate(text, 80) + "\"")
                         + " ts=" + timestamp + " dialog=" + truncate(dialog, 12));
                 shown++;
             }
-            if (count == 0) MediaControlDiagnostics.record("VOICE", "probe: empty history; say something to XiaoAi first");
-            setError("");
         } catch (Throwable error) {
-            String message = error.getClass().getSimpleName() + ": " + truncate(String.valueOf(error.getMessage()), 120);
-            setError("读取失败: " + message);
-            MediaControlDiagnostics.record("VOICE", "probe error " + message);
-        } finally {
-            if (cursor != null) cursor.close();
+            MediaControlDiagnostics.record("VOICE", "dumpRows[" + label + "] error=" + shortError(error));
         }
+    }
+
+    private static String shortError(Throwable error) {
+        if (error == null) return "null";
+        String message = error.getMessage();
+        return error.getClass().getSimpleName() + (message == null ? "" : ": " + truncate(message, 120));
     }
 
     private static void pollOnce() {
@@ -253,28 +332,17 @@ public final class XiaoAiVoiceBridge {
             name = account;
         }
         if (name == null) {
-            name = findAccountName(context);
-            if (name == null) {
-                synchronized (LOCK) {
-                    if (!"未找到小米账号".equals(lastError)) {
-                        lastError = "未找到小米账号";
-                        MediaControlDiagnostics.record("VOICE", "no xiaomi account");
-                    }
-                }
-                return;
-            }
+            List<Account> accounts = readAccounts(context);
+            name = accounts.isEmpty() ? "" : accounts.get(0).name;
             synchronized (LOCK) {
                 account = name;
-                lastError = "";
             }
         }
         Cursor cursor = null;
         try {
-            cursor = context.getContentResolver().query(Uri.parse(HISTORY_URI), null,
-                    "userId=? AND dialog_id=? AND pageSize=? AND timestamp",
-                    new String[]{name, "", "6", "0"}, null);
+            cursor = queryHistory(context, name);
             if (cursor == null) {
-                recordError("provider returned null");
+                recordError("provider returned null for " + (name.isEmpty() ? "empty userId" : "account"));
                 return;
             }
             String bestDialog = null;
@@ -328,7 +396,10 @@ public final class XiaoAiVoiceBridge {
                 }
             }
         } catch (Throwable error) {
-            recordError(error.getClass().getSimpleName() + ": " + truncate(String.valueOf(error.getMessage()), 120));
+            synchronized (LOCK) {
+                account = null;
+            }
+            recordError(shortError(error));
         } finally {
             if (cursor != null) cursor.close();
         }
